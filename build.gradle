@@ -34,7 +34,8 @@ dependencies {
 	// Devlopment
 	developmentOnly 'org.springframework.boot:spring-boot-devtools'
 
-	// JDBC mysql
+	// JDBC drivers (PostgreSQL for NeonDB/prod, MySQL for local option)
+	runtimeOnly 'org.postgresql:postgresql'
 	runtimeOnly 'com.mysql:mysql-connector-j'
 
 	//ModelMapper

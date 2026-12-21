@@ -5,11 +5,11 @@ jwt.secret=${JWT_SECRET:change-me-to-a-long-random-hex-secret}
 jwt.access-token-expiration=3600000
 jwt.refresh-token-expiration=604800000
 
-# Database Configuration
-spring.datasource.url=${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/alumni_management?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
-spring.datasource.username=${SPRING_DATASOURCE_USERNAME:root}
+# Database Configuration (PostgreSQL / NeonDB or local MySQL)
+spring.datasource.url=${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/alumni_management?sslmode=disable}
+spring.datasource.username=${SPRING_DATASOURCE_USERNAME:postgres}
 spring.datasource.password=${SPRING_DATASOURCE_PASSWORD:your_db_password}
-spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+spring.datasource.driver-class-name=${SPRING_DATASOURCE_DRIVER_CLASS_NAME:org.postgresql.Driver}
 
 # JPA/Hibernate Configuration
 spring.jpa.hibernate.ddl-auto=update
