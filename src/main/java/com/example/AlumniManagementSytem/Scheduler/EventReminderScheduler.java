@@ -44,9 +44,10 @@ public class EventReminderScheduler {
         log.info("Sending 24h reminders for {} event(s)", events.size());
 
         for (Event event : events) {
-            sendRemindersForEvent(event, "24 hours");
-            event.setReminder24hSent(true);
-            eventRepository.save(event);
+            if (sendRemindersForEvent(event, "24 hours")) {
+                event.setReminder24hSent(true);
+                eventRepository.save(event);
+            }
         }
     }
 
@@ -67,29 +68,36 @@ public class EventReminderScheduler {
         log.info("Sending 1h reminders for {} event(s)", events.size());
 
         for (Event event : events) {
-            sendRemindersForEvent(event, "1 hour");
-            event.setReminder1hSent(true);
-            eventRepository.save(event);
+            if (sendRemindersForEvent(event, "1 hour")) {
+                event.setReminder1hSent(true);
+                eventRepository.save(event);
+            }
         }
     }
 
     /**
-     * Send reminder emails to all registered users for an event.
+     * Send reminder emails to all registered users who have email notifications enabled.
+     * Returns true if there were no eligible recipients or at least one email succeeded.
      */
-    private void sendRemindersForEvent(Event event, String timeLeft) {
+    private boolean sendRemindersForEvent(Event event, String timeLeft) {
         List<EventRegistration> registrations =
                 registrationRepository.findByEventIdAndStatus(event.getId(), RegistrationStatus.REGISTERED);
 
+        int eligible = 0;
+        int sent = 0;
+
         for (EventRegistration reg : registrations) {
             User user = userRepository.findById(reg.getUserId()).orElse(null);
-            if (user != null) {
-                try {
-                    emailService.sendEventReminder(
-                            user.getEmail(), user.getFullName(), event, timeLeft);
-                } catch (Exception e) {
-                    log.error("Failed to send reminder to {}: {}", user.getEmail(), e.getMessage());
+            if (user != null && Boolean.TRUE.equals(user.getIsActive())
+                    && !Boolean.TRUE.equals(user.getIsDeleted())
+                    && !Boolean.FALSE.equals(user.getEmailNotifications())) {
+                eligible++;
+                if (emailService.sendEventReminder(
+                        user.getEmail(), user.getFullName(), event, timeLeft)) {
+                    sent++;
                 }
             }
         }
+        return eligible == 0 || sent > 0;
     }
 }

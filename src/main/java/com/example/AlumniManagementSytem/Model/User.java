@@ -107,9 +107,11 @@ public class User extends BaseEntity implements UserDetails {
     private String personalWebsite;
 
     // Account Status
+    @Builder.Default
     @Column(name = "email_verified")
     private Boolean emailVerified = false;
 
+    @Builder.Default
     @Column(name = "profile_completed")
     private Boolean profileCompleted = false;
 
@@ -119,9 +121,11 @@ public class User extends BaseEntity implements UserDetails {
     @Column(name = "last_login_ip", length = 45)
     private String lastLoginIp;
 
+    @Builder.Default
     @Column(name = "failed_login_attempts")
     private Integer failedLoginAttempts = 0;
 
+    @Builder.Default
     @Column(name = "account_locked")
     private Boolean accountLocked = false;
 
@@ -129,6 +133,7 @@ public class User extends BaseEntity implements UserDetails {
     private LocalDateTime accountLockedUntil;
 
     // Preferences
+    @Builder.Default
     @Column(name = "email_notifications")
     private Boolean emailNotifications = true;
 
@@ -145,6 +150,7 @@ public class User extends BaseEntity implements UserDetails {
 
 
 
+    @Builder.Default
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "user_permissions", joinColumns = @JoinColumn(name = "user_id"))
     @Column(name = "permission")
@@ -201,8 +207,7 @@ public class User extends BaseEntity implements UserDetails {
 
     @Override
     public boolean isEnabled() {
-        return Boolean.TRUE.equals(getIsActive()) ;
-//                && Boolean.TRUE.equals(emailVerified);
+        return Boolean.TRUE.equals(getIsActive()) && !Boolean.TRUE.equals(getIsDeleted());
     }
 
     // Helper Methods

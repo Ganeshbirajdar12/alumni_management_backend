@@ -1,7 +1,9 @@
 package com.example.AlumniManagementSytem.Controller;
 
+import com.example.AlumniManagementSytem.DTOs.request.VerifyOtpRequest;
 import com.example.AlumniManagementSytem.DTOs.response.PromotionRequestResponse;
 import com.example.AlumniManagementSytem.Service.PromotionService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -31,21 +33,29 @@ public class PromotionController {
     }
 
     /**
+     * Resend OTP for an active PENDING_OTP request
+     * POST /api/v1/promotion/resend-otp
+     */
+    @PostMapping("/resend-otp")
+    public ResponseEntity<Map<String, String>> resendOtp(Authentication authentication) {
+        promotionService.resendOtp(authentication.getName());
+        return ResponseEntity.ok(Map.of(
+                "message", "A new OTP has been sent to your email. Valid for 10 minutes.",
+                "status", "success"
+        ));
+    }
+
+    /**
      * STEP 2: Student verifies OTP
      * POST /api/v1/promotion/verify-otp
      */
     @PostMapping("/verify-otp")
     public ResponseEntity<PromotionRequestResponse> verifyOtp(
-            @RequestBody Map<String, String> request,
+            @Valid @RequestBody VerifyOtpRequest request,
             Authentication authentication) {
 
-        String otp = request.get("otp");
-        if (otp == null || otp.isEmpty()) {
-            throw new com.example.AlumniManagementSytem.Exception.BadRequestException("OTP is required");
-        }
-
         String email = authentication.getName();
-        PromotionRequestResponse response = promotionService.verifyOtp(email, otp);
+        PromotionRequestResponse response = promotionService.verifyOtp(email, request.getOtp());
         return ResponseEntity.ok(response);
     }
 

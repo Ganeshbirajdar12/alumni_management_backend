@@ -21,4 +21,7 @@ public interface PromotionRequestRepository extends JpaRepository<PromotionReque
 
     // Check if user has an active request
     boolean existsByUserIdAndStatusIn(Long userId, List<String> statuses);
+
+    // Count pending requests by status
+    long countByStatus(String status);
 }

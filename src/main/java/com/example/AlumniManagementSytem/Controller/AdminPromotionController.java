@@ -1,7 +1,12 @@
 package com.example.AlumniManagementSytem.Controller;
 
+import com.example.AlumniManagementSytem.DTOs.request.RejectPromotionRequest;
 import com.example.AlumniManagementSytem.DTOs.response.PromotionRequestResponse;
+import com.example.AlumniManagementSytem.Exception.ResourceNotFoundException;
+import com.example.AlumniManagementSytem.Model.User;
+import com.example.AlumniManagementSytem.Repository.UserRepository;
 import com.example.AlumniManagementSytem.Service.PromotionService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -14,10 +19,11 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/admin/promotions")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
 public class AdminPromotionController {
 
     private final PromotionService promotionService;
+    private final UserRepository userRepository;
 
     /**
      * Get all pending promotion requests
@@ -38,7 +44,7 @@ public class AdminPromotionController {
             @RequestBody(required = false) Map<String, String> body,
             Authentication auth) {
 
-        Long adminId = 1L; // TODO: get from auth
+        Long adminId = getCurrentUserId(auth);
         String remarks = body != null ? body.get("remarks") : null;
 
         return ResponseEntity.ok(promotionService.approve(id, adminId, remarks));
@@ -51,17 +57,19 @@ public class AdminPromotionController {
     @PostMapping("/{id}/reject")
     public ResponseEntity<PromotionRequestResponse> reject(
             @PathVariable Long id,
-            @RequestBody Map<String, String> body,
+            @Valid @RequestBody RejectPromotionRequest body,
             Authentication auth) {
 
-        Long adminId = 1L; // TODO: get from auth
-        String reason = body.get("reason");
+        Long adminId = getCurrentUserId(auth);
+        return ResponseEntity.ok(promotionService.reject(id, adminId, body.getReason()));
+    }
 
-        if (reason == null || reason.isEmpty()) {
-            throw new com.example.AlumniManagementSytem.Exception.BadRequestException(
-                    "Rejection reason is required");
+    private Long getCurrentUserId(Authentication auth) {
+        if (auth == null || auth.getName() == null) {
+            throw new ResourceNotFoundException("Authentication required");
         }
-
-        return ResponseEntity.ok(promotionService.reject(id, adminId, reason));
+        User admin = userRepository.findByEmail(auth.getName().toLowerCase())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        return admin.getId();
     }
 }

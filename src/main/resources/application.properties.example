@@ -1,0 +1,58 @@
+spring.application.name=AlumniManagementSystem
+
+# JWT Configuration (use a strong 256-bit+ random secret in production)
+jwt.secret=${JWT_SECRET:change-me-to-a-long-random-hex-secret}
+jwt.access-token-expiration=3600000
+jwt.refresh-token-expiration=604800000
+
+# Database Configuration
+spring.datasource.url=${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/alumni_management?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+spring.datasource.username=${SPRING_DATASOURCE_USERNAME:root}
+spring.datasource.password=${SPRING_DATASOURCE_PASSWORD:your_db_password}
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+
+# JPA/Hibernate Configuration
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.show-sql=false
+spring.jpa.properties.hibernate.format_sql=true
+
+# Server Configuration
+server.port=${PORT:8080}
+
+# Logging Configuration
+logging.level.root=INFO
+logging.level.com.example.AlumniManagementSytem=INFO
+logging.level.org.springframework.security=INFO
+
+# Actuator / Health
+management.health.mail.enabled=false
+
+# Frontend base URL for email links
+app.frontend-url=${FRONTEND_URL:http://localhost:5173}
+
+# ==================== EMAIL CONFIG ====================
+spring.mail.host=smtp.gmail.com
+spring.mail.port=587
+spring.mail.username=${MAIL_USERNAME:}
+spring.mail.password=${MAIL_PASSWORD:}
+spring.mail.from=${MAIL_FROM:noreply@alumnihub.com}
+
+spring.mail.properties.mail.smtp.auth=true
+spring.mail.properties.mail.smtp.starttls.enable=true
+spring.mail.properties.mail.smtp.starttls.required=true
+spring.mail.properties.mail.smtp.connectiontimeout=5000
+spring.mail.properties.mail.smtp.timeout=5000
+spring.mail.properties.mail.smtp.writetimeout=5000
+
+# ==================== SUPER ADMIN SEED ====================
+app.super-admin.email=${SUPER_ADMIN_EMAIL:admin@example.com}
+app.super-admin.password=${SUPER_ADMIN_PASSWORD:ChangeMe@123}
+app.super-admin.first-name=Super
+app.super-admin.last-name=Admin
+app.super-admin.phone=${SUPER_ADMIN_PHONE:+10000000000}
+
+# ==================== AI CHATBOT (GEMINI) & SUPPORT ====================
+gemini.api-key=${GEMINI_API_KEY:}
+gemini.model=${GEMINI_MODEL:gemini-4-hydrogen}
+gemini.base-url=${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}
+app.support.admin-email=${SUPPORT_ADMIN_EMAIL:}

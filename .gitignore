@@ -35,3 +35,7 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### Spring Boot Properties (may contain secrets) ###
+src/main/resources/*.properties
+!src/main/resources/*.properties.example

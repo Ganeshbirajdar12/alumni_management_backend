@@ -23,6 +23,15 @@ public interface EventRegistrationRepository extends JpaRepository<EventRegistra
     // All registrations by a user
     List<EventRegistration> findByUserIdAndStatus(Long userId, RegistrationStatus status);
 
-    // Check if user is already registered
-    boolean existsByEventIdAndUserIdAndStatus(Long eventId, Long userId, RegistrationStatus status);
+    // Count active registrations for an event across multiple statuses
+    long countByEventIdAndStatusIn(Long eventId, List<RegistrationStatus> statuses);
+
+    // All registrations for an event (multiple statuses, e.g. REGISTERED + ATTENDED)
+    List<EventRegistration> findByEventIdAndStatusIn(Long eventId, List<RegistrationStatus> statuses);
+
+    // All registrations by a user (multiple statuses)
+    List<EventRegistration> findByUserIdAndStatusIn(Long userId, List<RegistrationStatus> statuses);
+
+    // Check if user has an active registration
+    boolean existsByEventIdAndUserIdAndStatusIn(Long eventId, Long userId, List<RegistrationStatus> statuses);
 }

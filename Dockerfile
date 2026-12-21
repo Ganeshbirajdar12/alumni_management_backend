@@ -1,8 +1,3 @@
-FROM ubuntu:latest
-LABEL authors="Ganesh"
-
-ENTRYPOINT ["top", "-b"]
-
 # Stage 1: Build the application using Gradle
 FROM eclipse-temurin:17-jdk-jammy AS build
 WORKDIR /app

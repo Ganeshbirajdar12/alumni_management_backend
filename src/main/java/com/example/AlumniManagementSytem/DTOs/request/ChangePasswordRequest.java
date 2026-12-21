@@ -20,9 +20,9 @@ public class ChangePasswordRequest {
     @NotBlank(message = "New password is required")
     @Size(min = 8, max = 50, message = "Password must be between 8 and 50 characters")
     @Pattern(
-            regexp = "^(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])(?=.*[@#$%^&+=!])(?=\\S+$).{8,}$",
+            regexp = "^(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])(?=.*[@#$%^&+=!*])(?=\\S+$).{8,}$",
             message = "Password must contain at least one digit, one uppercase letter, " +
-                    "one lowercase letter, and one special character"
+                    "one lowercase letter, and one special character (@#$%^&+=!*)"
     )
     private String newPassword;
 

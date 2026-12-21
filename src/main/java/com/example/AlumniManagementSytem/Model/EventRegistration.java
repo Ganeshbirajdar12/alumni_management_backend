@@ -33,6 +33,7 @@ public class EventRegistration {
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
+    @Builder.Default
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private RegistrationStatus status = RegistrationStatus.REGISTERED;

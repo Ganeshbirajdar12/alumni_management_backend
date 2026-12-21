@@ -4,6 +4,7 @@ import com.example.AlumniManagementSytem.DTOs.response.UserResponse;
 import com.example.AlumniManagementSytem.Exception.BadRequestException;
 import com.example.AlumniManagementSytem.Exception.ResourceNotFoundException;
 import com.example.AlumniManagementSytem.Model.User;
+import com.example.AlumniManagementSytem.Repository.RefreshTokenRepository;
 import com.example.AlumniManagementSytem.Repository.UserRepository;
 import com.example.AlumniManagementSytem.Service.AdminManagementService;
 import com.example.AlumniManagementSytem.Service.AuditService;
@@ -25,6 +26,7 @@ import java.util.stream.Collectors;
 public class AdminManagementServiceImpl implements AdminManagementService {
 
     private final UserRepository userRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
     private final EmailService emailService;
@@ -32,12 +34,12 @@ public class AdminManagementServiceImpl implements AdminManagementService {
     // ==================== LIST ====================
 
     @Override
+    @Transactional(readOnly = true)
     public List<UserResponse> getAllAdmins() {
-        return userRepository.findAll()
+        return userRepository.findByRoleInAndIsDeletedFalse(
+                        List.of(UserRole.ROLE_ADMIN, UserRole.ROLE_SUPER_ADMIN)
+                )
                 .stream()
-                .filter(u -> u.getRole() == UserRole.ROLE_ADMIN
-                        || u.getRole() == UserRole.ROLE_SUPER_ADMIN)
-                .filter(u -> Boolean.FALSE.equals(u.getIsDeleted()))
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
     }
@@ -50,11 +52,11 @@ public class AdminManagementServiceImpl implements AdminManagementService {
                                     String email, String password, Long actorId) {
         log.info("Creating admin: {}", email);
 
-        // Validate email
-        if (email == null || email.isEmpty()) {
+        if (email == null || email.isBlank()) {
             throw new BadRequestException("Email is required");
         }
-        if (userRepository.existsByEmail(email.toLowerCase())) {
+        String normalizedEmail = email.trim().toLowerCase();
+        if (userRepository.existsByEmail(normalizedEmail)) {
             throw new BadRequestException("Email already registered");
         }
 
@@ -65,13 +67,14 @@ public class AdminManagementServiceImpl implements AdminManagementService {
 
         // Create admin user
         User admin = User.builder()
-                .email(email.toLowerCase().trim())
+                .email(normalizedEmail)
                 .password(passwordEncoder.encode(finalPassword))
                 .firstName(firstName != null ? firstName.trim() : "")
                 .lastName(lastName != null ? lastName.trim() : "")
                 .role(UserRole.ROLE_ADMIN)
                 .emailVerified(true)
                 .profileCompleted(true)
+                .emailNotifications(true)
                 .isActive(true)
                 .isDeleted(false)
                 .build();
@@ -100,7 +103,7 @@ public class AdminManagementServiceImpl implements AdminManagementService {
                 "New admin created: " + admin.getFullName()
         );
 
-        log.info("Admin {} created successfully", email);
+        log.info("Admin {} created successfully", normalizedEmail);
         return mapToResponse(admin);
     }
 
@@ -109,18 +112,12 @@ public class AdminManagementServiceImpl implements AdminManagementService {
     @Override
     @Transactional
     public void deactivateAdmin(Long adminId, Long actorId) {
-        User admin = userRepository.findById(adminId)
-                .orElseThrow(() -> new ResourceNotFoundException("Admin not found"));
-
-        // Cannot deactivate SUPER_ADMIN
-        if (admin.getRole() == UserRole.ROLE_SUPER_ADMIN) {
-            throw new BadRequestException("Cannot deactivate super admin");
-        }
+        User admin = findTargetAdmin(adminId, "Cannot deactivate super admin");
 
         admin.setIsActive(false);
         userRepository.save(admin);
+        refreshTokenRepository.revokeAllUserTokens(admin.getId());
 
-        // Audit
         User actor = userRepository.findById(actorId).orElse(null);
         auditService.log(
                 actorId,
@@ -140,7 +137,12 @@ public class AdminManagementServiceImpl implements AdminManagementService {
     @Transactional
     public void activateAdmin(Long adminId, Long actorId) {
         User admin = userRepository.findById(adminId)
+                .filter(u -> Boolean.FALSE.equals(u.getIsDeleted()))
                 .orElseThrow(() -> new ResourceNotFoundException("Admin not found"));
+
+        if (admin.getRole() != UserRole.ROLE_ADMIN) {
+            throw new BadRequestException("Target user is not an admin account");
+        }
 
         admin.setIsActive(true);
         userRepository.save(admin);
@@ -163,18 +165,13 @@ public class AdminManagementServiceImpl implements AdminManagementService {
     @Override
     @Transactional
     public void deleteAdmin(Long adminId, Long actorId) {
-        User admin = userRepository.findById(adminId)
-                .orElseThrow(() -> new ResourceNotFoundException("Admin not found"));
+        User admin = findTargetAdmin(adminId, "Cannot delete super admin");
 
-        // Cannot delete SUPER_ADMIN
-        if (admin.getRole() == UserRole.ROLE_SUPER_ADMIN) {
-            throw new BadRequestException("Cannot delete super admin");
-        }
-
-        // Soft delete
+        // Soft delete + revoke all active tokens
         admin.setIsDeleted(true);
         admin.setIsActive(false);
         userRepository.save(admin);
+        refreshTokenRepository.revokeAllUserTokens(admin.getId());
 
         User actor = userRepository.findById(actorId).orElse(null);
         auditService.log(
@@ -194,12 +191,17 @@ public class AdminManagementServiceImpl implements AdminManagementService {
     @Override
     @Transactional
     public String resetPassword(Long adminId, Long actorId) {
-        User admin = userRepository.findById(adminId)
-                .orElseThrow(() -> new ResourceNotFoundException("Admin not found"));
+        User admin = findTargetAdmin(adminId, "Cannot reset super admin password here");
 
         String newPassword = generatePassword();
         admin.setPassword(passwordEncoder.encode(newPassword));
+        admin.setAccountLocked(false);
+        admin.setAccountLockedUntil(null);
+        admin.setFailedLoginAttempts(0);
         userRepository.save(admin);
+        refreshTokenRepository.revokeAllUserTokens(admin.getId());
+
+        emailService.sendAdminPasswordResetEmail(admin.getEmail(), admin.getFullName(), newPassword);
 
         User actor = userRepository.findById(actorId).orElse(null);
         auditService.log(
@@ -217,11 +219,25 @@ public class AdminManagementServiceImpl implements AdminManagementService {
 
     // ==================== HELPERS ====================
 
+    private User findTargetAdmin(Long adminId, String superAdminMsg) {
+        User admin = userRepository.findById(adminId)
+                .filter(u -> Boolean.FALSE.equals(u.getIsDeleted()))
+                .orElseThrow(() -> new ResourceNotFoundException("Admin not found"));
+
+        if (admin.getRole() == UserRole.ROLE_SUPER_ADMIN) {
+            throw new BadRequestException(superAdminMsg);
+        }
+        if (admin.getRole() != UserRole.ROLE_ADMIN) {
+            throw new BadRequestException("Target user is not an admin account");
+        }
+        return admin;
+    }
+
     private String generatePassword() {
-        // Example output: "Abc7@xyz9"
+        // Aligned with RegisterRequest/ChangePasswordRequest allowed specials: @#$%^&+=!*
         String chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz";
         String digits = "23456789";
-        String special = "@#$%&*";
+        String special = "@#$%^&+=!*";
         SecureRandom rnd = new SecureRandom();
 
         StringBuilder sb = new StringBuilder();
@@ -246,6 +262,8 @@ public class AdminManagementServiceImpl implements AdminManagementService {
                 .role(user.getRole())
                 .emailVerified(user.getEmailVerified())
                 .profileCompleted(user.getProfileCompleted())
+                .emailNotifications(user.getEmailNotifications())
+                .isActive(user.getIsActive())
                 .lastLoginAt(user.getLastLoginAt())
                 .createdAt(user.getCreatedAt())
                 .updatedAt(user.getUpdatedAt())

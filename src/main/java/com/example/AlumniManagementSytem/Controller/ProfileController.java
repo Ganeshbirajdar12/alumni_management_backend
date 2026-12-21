@@ -1,6 +1,7 @@
 package com.example.AlumniManagementSytem.Controller;
 
 import com.example.AlumniManagementSytem.DTOs.request.ProfileUpdateRequest;
+import com.example.AlumniManagementSytem.DTOs.request.UpdateProfilePictureRequest;
 import com.example.AlumniManagementSytem.DTOs.response.ProfileResponse;
 import com.example.AlumniManagementSytem.Service.ProfileService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -44,10 +45,10 @@ public class ProfileController {
     @PutMapping("/picture")
     @Operation(summary = "Update profile picture")
     public ResponseEntity<ProfileResponse> updateProfilePicture(
-            @RequestBody Map<String, String> request,
+            @Valid @RequestBody UpdateProfilePictureRequest request,
             Authentication authentication) {
         return ResponseEntity.ok(
-                profileService.updateProfilePicture(authentication.getName(), request.get("profilePicture"))
+                profileService.updateProfilePicture(authentication.getName(), request.getProfilePicture())
         );
     }
 

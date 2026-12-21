@@ -39,6 +39,7 @@ public class Event {
     @Column(name = "end_date")
     private LocalDateTime endDate;
 
+    @Builder.Default
     @Column(name = "is_online", nullable = false)
     private Boolean isOnline = false;
 
@@ -60,18 +61,23 @@ public class Event {
     @Column(name = "organizer_id", nullable = false)
     private Long organizerId;
 
+    @Builder.Default
     @Column(name = "is_featured", nullable = false)
     private Boolean isFeatured = false;
 
+    @Builder.Default
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 
+    @Builder.Default
     @Column(name = "is_deleted", nullable = false)
     private Boolean isDeleted = false;
 
+    @Builder.Default
     @Column(name = "reminder_24h_sent", nullable = false)
     private Boolean reminder24hSent = false;
 
+    @Builder.Default
     @Column(name = "reminder_1h_sent", nullable = false)
     private Boolean reminder1hSent = false;
 

@@ -1,6 +1,7 @@
 package com.example.AlumniManagementSytem.DTOs.response;
 
 import com.example.AlumniManagementSytem.enums.EventCategory;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -35,6 +36,7 @@ public class EventResponse {
 
     // Registration stats
     private long registeredCount;
+    @JsonProperty("isFull")
     private boolean isFull;
     private boolean registrationOpen;
 

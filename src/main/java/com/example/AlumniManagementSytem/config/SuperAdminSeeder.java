@@ -70,8 +70,7 @@ public class SuperAdminSeeder implements CommandLineRunner {
 
         log.info("═══════════════════════════════════════════════════");
         log.info("👑 SUPER ADMIN CREATED");
-        log.info("   Email:    {}", superAdminEmail);
-        log.info("   Password: {}", superAdminPassword);
+        log.info("   Email: {}", superAdminEmail);
         log.info("   ⚠️  CHANGE THE PASSWORD AFTER FIRST LOGIN!");
         log.info("═══════════════════════════════════════════════════");
     }

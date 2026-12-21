@@ -7,18 +7,19 @@ import com.example.AlumniManagementSytem.Model.PromotionRequest;
 import com.example.AlumniManagementSytem.Model.User;
 import com.example.AlumniManagementSytem.Repository.PromotionRequestRepository;
 import com.example.AlumniManagementSytem.Repository.UserRepository;
-
+import com.example.AlumniManagementSytem.Service.AuditService;
 import com.example.AlumniManagementSytem.Service.PromotionService;
 import com.example.AlumniManagementSytem.enums.UserRole;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Random;
 import java.util.stream.Collectors;
 
 @Service
@@ -26,9 +27,14 @@ import java.util.stream.Collectors;
 @Slf4j
 public class PromotionServiceImpl implements PromotionService {
 
+    private static final int MAX_OTP_ATTEMPTS = 5;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
     private final UserRepository userRepository;
     private final PromotionRequestRepository promotionRepository;
     private final EmailService emailService;
+    private final AuditService auditService;
+    private final PasswordEncoder passwordEncoder;
 
     // ==================== STUDENT SIDE ====================
 
@@ -37,16 +43,28 @@ public class PromotionServiceImpl implements PromotionService {
     public void requestOtp(String studentEmail) {
         log.info("OTP requested by: {}", studentEmail);
 
-        // 1. Find student
+        // 1. Find user
         User student = userRepository.findByEmail(studentEmail.toLowerCase())
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
-        // 2. Check if already alumni
+        // 2. Only ROLE_STUDENT may request promotion to alumni
         if (student.getRole() == UserRole.ROLE_ALUMNI) {
             throw new BadRequestException("You are already an alumni!");
         }
+        if (student.getRole() != UserRole.ROLE_STUDENT) {
+            throw new BadRequestException("Only student accounts can request alumni promotion");
+        }
 
-        // 3. Check for existing pending requests
+        // 3. Expire stale PENDING_OTP requests before checking duplicates
+        promotionRepository.findTopByUserIdAndStatusOrderByRequestedAtDesc(student.getId(), "PENDING_OTP")
+                .ifPresent(existing -> {
+                    if (LocalDateTime.now().isAfter(existing.getOtpExpiresAt())) {
+                        existing.setStatus("EXPIRED");
+                        promotionRepository.save(existing);
+                    }
+                });
+
+        // 4. Check for existing active pending requests
         boolean hasPending = promotionRepository.existsByUserIdAndStatusIn(
                 student.getId(),
                 Arrays.asList("PENDING_OTP", "PENDING_APPROVAL")
@@ -55,10 +73,14 @@ public class PromotionServiceImpl implements PromotionService {
             throw new BadRequestException("You already have a pending promotion request");
         }
 
-        // 4. Check 24h cooldown since last request
+        // 5. Enforce 24h cooldown only after a REJECTED request
         promotionRepository.findTopByUserIdOrderByRequestedAtDesc(student.getId())
+                .filter(last -> "REJECTED".equals(last.getStatus()))
                 .ifPresent(lastRequest -> {
-                    LocalDateTime cooldownEnd = lastRequest.getRequestedAt().plusHours(24);
+                    LocalDateTime refTime = lastRequest.getResolvedAt() != null
+                            ? lastRequest.getResolvedAt()
+                            : lastRequest.getRequestedAt();
+                    LocalDateTime cooldownEnd = refTime.plusHours(24);
                     if (LocalDateTime.now().isBefore(cooldownEnd)) {
                         long minutesLeft = java.time.Duration.between(
                                 LocalDateTime.now(), cooldownEnd).toMinutes();
@@ -67,21 +89,22 @@ public class PromotionServiceImpl implements PromotionService {
                     }
                 });
 
-        // 5. Generate OTP (6 digits)
+        // 6. Generate OTP (6 digits via SecureRandom, stored BCrypt-hashed)
         String otp = generateOtp();
 
-        // 6. Save promotion request
+        // 7. Save promotion request
         PromotionRequest request = new PromotionRequest();
         request.setUserId(student.getId());
         request.setEmail(student.getEmail());
-        request.setOtp(otp);
+        request.setOtp(passwordEncoder.encode(otp));
+        request.setOtpAttempts(0);
         request.setOtpExpiresAt(LocalDateTime.now().plusMinutes(10));
         request.setOtpVerified(false);
         request.setStatus("PENDING_OTP");
         request.setRequestedAt(LocalDateTime.now());
         promotionRepository.save(request);
 
-        // 7. Send OTP email
+        // 8. Send OTP email
         emailService.sendPromotionOtp(student.getEmail(), student.getFullName(), otp);
 
         log.info("OTP sent to {} (expires in 10 min)", studentEmail);
@@ -89,6 +112,30 @@ public class PromotionServiceImpl implements PromotionService {
 
     @Override
     @Transactional
+    public void resendOtp(String studentEmail) {
+        User student = userRepository.findByEmail(studentEmail.toLowerCase())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        if (student.getRole() != UserRole.ROLE_STUDENT) {
+            throw new BadRequestException("Only student accounts can request alumni promotion");
+        }
+
+        PromotionRequest request = promotionRepository
+                .findTopByUserIdAndStatusOrderByRequestedAtDesc(student.getId(), "PENDING_OTP")
+                .orElseThrow(() -> new BadRequestException("No pending OTP request found. Please start a new request."));
+
+        String newOtp = generateOtp();
+        request.setOtp(passwordEncoder.encode(newOtp));
+        request.setOtpAttempts(0);
+        request.setOtpExpiresAt(LocalDateTime.now().plusMinutes(10));
+        promotionRepository.save(request);
+
+        emailService.sendPromotionOtp(student.getEmail(), student.getFullName(), newOtp);
+        log.info("Resent OTP to {}", studentEmail);
+    }
+
+    @Override
+    @Transactional(noRollbackFor = BadRequestException.class)
     public PromotionRequestResponse verifyOtp(String studentEmail, String otp) {
         log.info("OTP verification for: {}", studentEmail);
 
@@ -108,17 +155,33 @@ public class PromotionServiceImpl implements PromotionService {
             throw new BadRequestException("OTP has expired. Please request a new one.");
         }
 
-        // 4. Check OTP matches
-        if (!request.getOtp().equals(otp)) {
-            throw new BadRequestException("Invalid OTP");
+        // 4. Enforce brute-force retry limit
+        int attempts = request.getOtpAttempts() != null ? request.getOtpAttempts() : 0;
+        if (attempts >= MAX_OTP_ATTEMPTS) {
+            request.setStatus("EXPIRED");
+            promotionRepository.save(request);
+            throw new BadRequestException("Too many invalid attempts. Please request a new OTP.");
         }
 
-        // 5. Mark OTP as verified, status = PENDING_APPROVAL
+        // 5. Verify OTP against BCrypt hash
+        if (!passwordEncoder.matches(otp, request.getOtp())) {
+            attempts++;
+            request.setOtpAttempts(attempts);
+            if (attempts >= MAX_OTP_ATTEMPTS) {
+                request.setStatus("EXPIRED");
+                promotionRepository.save(request);
+                throw new BadRequestException("Too many invalid attempts. Please request a new OTP.");
+            }
+            promotionRepository.save(request);
+            throw new BadRequestException("Invalid OTP (" + (MAX_OTP_ATTEMPTS - attempts) + " attempts remaining)");
+        }
+
+        // 6. Mark OTP as verified, status = PENDING_APPROVAL
         request.setOtpVerified(true);
         request.setStatus("PENDING_APPROVAL");
         promotionRepository.save(request);
 
-        // 6. Send pending approval email
+        // 7. Send pending approval email
         emailService.sendPendingApprovalEmail(student.getEmail(), student.getFullName());
 
         log.info("OTP verified for {} - now pending admin approval", studentEmail);
@@ -184,10 +247,21 @@ public class PromotionServiceImpl implements PromotionService {
         request.setResolvedAt(LocalDateTime.now());
         promotionRepository.save(request);
 
-        // 6. Send approval email
+        // 6. Audit log
+        User admin = userRepository.findById(adminId).orElse(null);
+        auditService.log(
+                adminId,
+                admin != null ? admin.getEmail() : "SYSTEM",
+                "PROMOTION_APPROVED",
+                user.getId(),
+                user.getEmail(),
+                "Promotion approved" + (remarks != null && !remarks.isBlank() ? ": " + remarks : "")
+        );
+
+        // 7. Send approval email
         emailService.sendApprovalEmail(user.getEmail(), user.getFullName());
 
-        log.info("User {} promoted to ALUMNI", user.getEmail());
+        log.info("User {} promoted to ALUMNI by admin {}", user.getEmail(), adminId);
 
         return mapToResponse(request, user);
     }
@@ -217,10 +291,21 @@ public class PromotionServiceImpl implements PromotionService {
         request.setResolvedAt(LocalDateTime.now());
         promotionRepository.save(request);
 
-        // 5. Send rejection email
+        // 5. Audit log
+        User admin = userRepository.findById(adminId).orElse(null);
+        auditService.log(
+                adminId,
+                admin != null ? admin.getEmail() : "SYSTEM",
+                "PROMOTION_REJECTED",
+                user.getId(),
+                user.getEmail(),
+                "Promotion rejected: " + reason
+        );
+
+        // 6. Send rejection email
         emailService.sendRejectionEmail(user.getEmail(), user.getFullName(), reason);
 
-        log.info("Promotion rejected for user: {}", user.getEmail());
+        log.info("Promotion rejected for user: {} by admin {}", user.getEmail(), adminId);
 
         return mapToResponse(request, user);
     }
@@ -228,8 +313,7 @@ public class PromotionServiceImpl implements PromotionService {
     // ==================== HELPERS ====================
 
     private String generateOtp() {
-        Random random = new Random();
-        int otp = 100000 + random.nextInt(900000);
+        int otp = 100000 + SECURE_RANDOM.nextInt(900000);
         return String.valueOf(otp);
     }
 

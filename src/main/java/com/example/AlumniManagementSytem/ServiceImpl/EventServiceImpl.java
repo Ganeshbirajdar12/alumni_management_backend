@@ -18,6 +18,7 @@ import com.example.AlumniManagementSytem.Service.EventService;
 import com.example.AlumniManagementSytem.enums.EventCategory;
 import com.example.AlumniManagementSytem.enums.RegistrationStatus;
 import com.example.AlumniManagementSytem.enums.UserRole;
+import com.example.AlumniManagementSytem.util.UrlValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -41,38 +42,34 @@ public class EventServiceImpl implements EventService {
     private final AuditService auditService;
     private final EmailService emailService;
 
+    private static final List<RegistrationStatus> ACTIVE_REG_STATUSES =
+            List.of(RegistrationStatus.REGISTERED, RegistrationStatus.ATTENDED);
+
     // ==================== BROWSE ====================
 
     @Override
+    @Transactional(readOnly = true)
     public PaginatedResponse<EventResponse> getEvents(int page, int size, String search,
                                                       EventCategory category,
                                                       Boolean onlineOnly,
                                                       boolean upcomingOnly,
                                                       String currentUserEmail) {
-        Pageable pageable = PageRequest.of(page, size);
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 50);
+        Pageable pageable = PageRequest.of(safePage, safeSize);
         LocalDateTime now = LocalDateTime.now();
+        String normalizedSearch = UrlValidator.normalizeBlankToNull(search);
 
-        Page<Event> eventsPage;
+        Page<Event> eventsPage = eventRepository.searchEvents(
+                normalizedSearch, category, onlineOnly, upcomingOnly, now, pageable
+        );
 
-        if (category != null && upcomingOnly) {
-            eventsPage = eventRepository.findUpcomingByCategory(category, now, pageable);
-        } else if (upcomingOnly) {
-            eventsPage = eventRepository.findUpcomingEvents(now, pageable);
-        } else {
-            eventsPage = eventRepository.findAllActive(pageable);
-        }
-
-        // Apply in-memory filters for search and onlineOnly
-        List<EventResponse> filtered = eventsPage.getContent().stream()
-                .filter(e -> search == null || search.isEmpty()
-                        || e.getTitle().toLowerCase().contains(search.toLowerCase())
-                        || (e.getLocation() != null && e.getLocation().toLowerCase().contains(search.toLowerCase())))
-                .filter(e -> onlineOnly == null || onlineOnly.equals(e.getIsOnline()))
+        List<EventResponse> content = eventsPage.getContent().stream()
                 .map(e -> mapToEventResponse(e, currentUserEmail))
                 .collect(Collectors.toList());
 
         return PaginatedResponse.<EventResponse>builder()
-                .content(filtered)
+                .content(content)
                 .page(eventsPage.getNumber())
                 .size(eventsPage.getSize())
                 .totalElements(eventsPage.getTotalElements())
@@ -112,16 +109,7 @@ public class EventServiceImpl implements EventService {
             throw new BadRequestException("Only alumni and admins can create events");
         }
 
-        // Validate online vs location
-        if (Boolean.TRUE.equals(request.getIsOnline())) {
-            if (request.getMeetingLink() == null || request.getMeetingLink().isEmpty()) {
-                throw new BadRequestException("Meeting link is required for online events");
-            }
-        } else {
-            if (request.getLocation() == null || request.getLocation().isEmpty()) {
-                throw new BadRequestException("Location is required for in-person events");
-            }
-        }
+        validateEventFields(request);
 
         Event event = Event.builder()
                 .title(request.getTitle().trim())
@@ -129,10 +117,10 @@ public class EventServiceImpl implements EventService {
                 .category(request.getCategory())
                 .eventDate(request.getEventDate())
                 .endDate(request.getEndDate())
-                .isOnline(request.getIsOnline() != null ? request.getIsOnline() : false)
-                .location(request.getLocation())
-                .meetingLink(request.getMeetingLink())
-                .coverImage(request.getCoverImage())
+                .isOnline(Boolean.TRUE.equals(request.getIsOnline()))
+                .location(Boolean.TRUE.equals(request.getIsOnline()) ? null : UrlValidator.normalizeBlankToNull(request.getLocation()))
+                .meetingLink(Boolean.TRUE.equals(request.getIsOnline()) ? UrlValidator.normalizeBlankToNull(request.getMeetingLink()) : null)
+                .coverImage(UrlValidator.normalizeBlankToNull(request.getCoverImage()))
                 .maxParticipants(request.getMaxParticipants())
                 .registrationDeadline(request.getRegistrationDeadline())
                 .organizerId(organizer.getId())
@@ -172,15 +160,17 @@ public class EventServiceImpl implements EventService {
             throw new BadRequestException("You can only edit your own events");
         }
 
+        validateEventFields(request);
+
         event.setTitle(request.getTitle().trim());
         event.setDescription(request.getDescription());
         event.setCategory(request.getCategory());
         event.setEventDate(request.getEventDate());
         event.setEndDate(request.getEndDate());
-        event.setIsOnline(request.getIsOnline() != null ? request.getIsOnline() : false);
-        event.setLocation(request.getLocation());
-        event.setMeetingLink(request.getMeetingLink());
-        event.setCoverImage(request.getCoverImage());
+        event.setIsOnline(Boolean.TRUE.equals(request.getIsOnline()));
+        event.setLocation(Boolean.TRUE.equals(request.getIsOnline()) ? null : UrlValidator.normalizeBlankToNull(request.getLocation()));
+        event.setMeetingLink(Boolean.TRUE.equals(request.getIsOnline()) ? UrlValidator.normalizeBlankToNull(request.getMeetingLink()) : null);
+        event.setCoverImage(UrlValidator.normalizeBlankToNull(request.getCoverImage()));
         event.setMaxParticipants(request.getMaxParticipants());
         event.setRegistrationDeadline(request.getRegistrationDeadline());
         event.setUpdatedAt(LocalDateTime.now());
@@ -190,6 +180,15 @@ public class EventServiceImpl implements EventService {
 
         auditService.log(requester.getId(), organizerEmail, "EVENT_UPDATED",
                 event.getId(), null, "Event updated: " + event.getTitle());
+
+        // Notify registered attendees about event updates
+        Event updatedEvent = event;
+        registrationRepository.findByEventIdAndStatusIn(event.getId(), ACTIVE_REG_STATUSES)
+                .forEach(reg -> userRepository.findById(reg.getUserId()).ifPresent(attendee -> {
+                    if (!Boolean.FALSE.equals(attendee.getEmailNotifications())) {
+                        emailService.sendEventUpdated(attendee.getEmail(), attendee.getFullName(), updatedEvent);
+                    }
+                }));
 
         return mapToEventResponse(event, organizerEmail);
     }
@@ -222,6 +221,15 @@ public class EventServiceImpl implements EventService {
 
         auditService.log(requester.getId(), requesterEmail, "EVENT_DELETED",
                 event.getId(), null, "Event deleted: " + event.getTitle());
+
+        // Notify registered attendees about cancellation
+        Event cancelledEvent = event;
+        registrationRepository.findByEventIdAndStatusIn(event.getId(), ACTIVE_REG_STATUSES)
+                .forEach(reg -> userRepository.findById(reg.getUserId()).ifPresent(attendee -> {
+                    if (!Boolean.FALSE.equals(attendee.getEmailNotifications())) {
+                        emailService.sendEventCancelled(attendee.getEmail(), attendee.getFullName(), cancelledEvent);
+                    }
+                }));
     }
 
     // ==================== RSVP ====================
@@ -246,7 +254,7 @@ public class EventServiceImpl implements EventService {
             throw new BadRequestException("Registration deadline has passed");
         }
 
-        // Check already registered
+        // Check capacity (counting both REGISTERED and ATTENDED)
         var existing = registrationRepository.findByEventIdAndUserId(eventId, user.getId());
         if (existing.isPresent()) {
             EventRegistration reg = existing.get();
@@ -254,22 +262,18 @@ public class EventServiceImpl implements EventService {
                     || reg.getStatus() == RegistrationStatus.ATTENDED) {
                 throw new BadRequestException("You are already registered");
             }
-            // Was cancelled → re-register
+            // Was cancelled -> enforce capacity before re-registering
+            checkEventCapacity(event);
             reg.setStatus(RegistrationStatus.REGISTERED);
             reg.setRsvpAt(LocalDateTime.now());
             reg.setCancelledAt(null);
             registrationRepository.save(reg);
+            sendRsvpConfirmationSafe(user, event);
             return mapToRegistrationResponse(reg, event, user);
         }
 
         // Check capacity
-        if (event.getMaxParticipants() != null) {
-            long count = registrationRepository.countByEventIdAndStatus(
-                    eventId, RegistrationStatus.REGISTERED);
-            if (count >= event.getMaxParticipants()) {
-                throw new BadRequestException("Event is full");
-            }
-        }
+        checkEventCapacity(event);
 
         // Create registration
         EventRegistration reg = EventRegistration.builder()
@@ -282,12 +286,7 @@ public class EventServiceImpl implements EventService {
         reg = registrationRepository.save(reg);
         log.info("User {} RSVP'd to event {}", userEmail, event.getTitle());
 
-        // Send confirmation email
-        try {
-            emailService.sendRsvpConfirmation(user.getEmail(), user.getFullName(), event);
-        } catch (Exception e) {
-            log.error("Failed to send RSVP confirmation: {}", e.getMessage());
-        }
+        sendRsvpConfirmationSafe(user, event);
 
         return mapToRegistrationResponse(reg, event, user);
     }
@@ -338,15 +337,15 @@ public class EventServiceImpl implements EventService {
         boolean isAdmin = requester.getRole() == UserRole.ROLE_ADMIN
                 || requester.getRole() == UserRole.ROLE_SUPER_ADMIN;
 
-        // Must be organizer, admin, OR RSVP'd user
+        // Must be organizer, admin, OR RSVP'd / attended user
         boolean isRegistered = registrationRepository
-                .existsByEventIdAndUserIdAndStatus(eventId, requester.getId(), RegistrationStatus.REGISTERED);
+                .existsByEventIdAndUserIdAndStatusIn(eventId, requester.getId(), ACTIVE_REG_STATUSES);
 
         if (!isOrganizer && !isAdmin && !isRegistered) {
             throw new BadRequestException("You must be registered to see the attendee list");
         }
 
-        return registrationRepository.findByEventIdAndStatus(eventId, RegistrationStatus.REGISTERED)
+        return registrationRepository.findByEventIdAndStatusIn(eventId, ACTIVE_REG_STATUSES)
                 .stream()
                 .map(reg -> {
                     User u = userRepository.findById(reg.getUserId()).orElse(null);
@@ -373,7 +372,7 @@ public class EventServiceImpl implements EventService {
         User user = userRepository.findByEmail(userEmail.toLowerCase())
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
-        return registrationRepository.findByUserIdAndStatus(user.getId(), RegistrationStatus.REGISTERED)
+        return registrationRepository.findByUserIdAndStatusIn(user.getId(), ACTIVE_REG_STATUSES)
                 .stream()
                 .map(reg -> eventRepository.findActiveById(reg.getEventId()).orElse(null))
                 .filter(e -> e != null)
@@ -418,6 +417,10 @@ public class EventServiceImpl implements EventService {
         EventRegistration reg = registrationRepository.findByEventIdAndUserId(eventId, userId)
                 .orElseThrow(() -> new BadRequestException("User is not registered for this event"));
 
+        if (reg.getStatus() == RegistrationStatus.CANCELLED) {
+            throw new BadRequestException("Cannot check in a cancelled registration");
+        }
+
         reg.setStatus(RegistrationStatus.ATTENDED);
         reg.setAttendedAt(LocalDateTime.now());
         registrationRepository.save(reg);
@@ -430,11 +433,54 @@ public class EventServiceImpl implements EventService {
 
     // ==================== HELPERS ====================
 
+    private void validateEventFields(EventRequest request) {
+        if (request.getEndDate() != null && request.getEventDate() != null
+                && request.getEndDate().isBefore(request.getEventDate())) {
+            throw new BadRequestException("End date must be after the event start date");
+        }
+        if (request.getRegistrationDeadline() != null && request.getEventDate() != null
+                && request.getRegistrationDeadline().isAfter(request.getEventDate())) {
+            throw new BadRequestException("Registration deadline must be before the event start date");
+        }
+        if (Boolean.TRUE.equals(request.getIsOnline())) {
+            if (request.getMeetingLink() == null || request.getMeetingLink().isBlank()) {
+                throw new BadRequestException("Meeting link is required for online events");
+            }
+            UrlValidator.validateHttpUrlOrNull(request.getMeetingLink(), "Meeting link");
+        } else {
+            if (request.getLocation() == null || request.getLocation().isBlank()) {
+                throw new BadRequestException("Location is required for in-person events");
+            }
+        }
+        UrlValidator.validateHttpUrlOrNull(request.getCoverImage(), "Cover image URL");
+    }
+
+    private void checkEventCapacity(Event event) {
+        if (event.getMaxParticipants() != null) {
+            long count = registrationRepository.countByEventIdAndStatusIn(
+                    event.getId(), ACTIVE_REG_STATUSES);
+            if (count >= event.getMaxParticipants()) {
+                throw new BadRequestException("Event is full");
+            }
+        }
+    }
+
+    private void sendRsvpConfirmationSafe(User user, Event event) {
+        if (Boolean.FALSE.equals(user.getEmailNotifications())) {
+            return;
+        }
+        try {
+            emailService.sendRsvpConfirmation(user.getEmail(), user.getFullName(), event);
+        } catch (Exception e) {
+            log.error("Failed to send RSVP confirmation: {}", e.getMessage());
+        }
+    }
+
     private EventResponse mapToEventResponse(Event event, String currentUserEmail) {
         User organizer = userRepository.findById(event.getOrganizerId()).orElse(null);
 
-        long registeredCount = registrationRepository.countByEventIdAndStatus(
-                event.getId(), RegistrationStatus.REGISTERED);
+        long registeredCount = registrationRepository.countByEventIdAndStatusIn(
+                event.getId(), ACTIVE_REG_STATUSES);
 
         boolean isFull = event.getMaxParticipants() != null
                 && registeredCount >= event.getMaxParticipants();
@@ -446,16 +492,22 @@ public class EventServiceImpl implements EventService {
 
         boolean userRegistered = false;
         String userStatus = null;
+        boolean canSeePrivateInfo = false;
 
         if (currentUserEmail != null) {
             User currentUser = userRepository.findByEmail(currentUserEmail.toLowerCase()).orElse(null);
             if (currentUser != null) {
+                boolean isOrg = event.getOrganizerId().equals(currentUser.getId());
+                boolean isAdm = currentUser.getRole() == UserRole.ROLE_ADMIN
+                        || currentUser.getRole() == UserRole.ROLE_SUPER_ADMIN;
+
                 var reg = registrationRepository.findByEventIdAndUserId(event.getId(), currentUser.getId());
                 if (reg.isPresent()) {
                     userRegistered = reg.get().getStatus() == RegistrationStatus.REGISTERED
                             || reg.get().getStatus() == RegistrationStatus.ATTENDED;
                     userStatus = reg.get().getStatus().name();
                 }
+                canSeePrivateInfo = isOrg || isAdm || userRegistered;
             }
         }
 
@@ -468,14 +520,14 @@ public class EventServiceImpl implements EventService {
                 .endDate(event.getEndDate())
                 .isOnline(event.getIsOnline())
                 .location(event.getLocation())
-                .meetingLink(event.getMeetingLink())
+                .meetingLink(canSeePrivateInfo ? event.getMeetingLink() : null)
                 .coverImage(event.getCoverImage())
                 .maxParticipants(event.getMaxParticipants())
                 .registrationDeadline(event.getRegistrationDeadline())
                 .isFeatured(event.getIsFeatured())
                 .organizerId(event.getOrganizerId())
                 .organizerName(organizer != null ? organizer.getFullName() : null)
-                .organizerEmail(organizer != null ? organizer.getEmail() : null)
+                .organizerEmail(canSeePrivateInfo && organizer != null ? organizer.getEmail() : null)
                 .registeredCount(registeredCount)
                 .isFull(isFull)
                 .registrationOpen(registrationOpen)

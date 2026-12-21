@@ -28,9 +28,9 @@ public class RegisterRequest {
 
     @NotBlank(message = "Password is required")
     @Pattern(
-            regexp = "^(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])(?=.*[@#$%^&+=])(?=\\S+$).{8,}$",
+            regexp = "^(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])(?=.*[@#$%^&+=!*])(?=\\S+$).{8,}$",
             message = "Password must be at least 8 characters long, contain at least one digit, " +
-                    "one uppercase letter, one lowercase letter, and one special character"
+                    "one uppercase letter, one lowercase letter, and one special character (@#$%^&+=!*)"
     )
     private String password;
 
@@ -41,7 +41,7 @@ public class RegisterRequest {
 //    @NotNull(message = "Role is required")
 //    private UserRole role;
 
-    @Size(min = 4, max = 4, message = "Graduation year must be 4 digits")
+    @Pattern(regexp = "^\\d{4}$", message = "Graduation year must be 4 digits")
     private String graduationYear;
 
     private String department;

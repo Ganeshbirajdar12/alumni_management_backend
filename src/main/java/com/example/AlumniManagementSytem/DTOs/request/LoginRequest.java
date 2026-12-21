@@ -2,7 +2,6 @@ package com.example.AlumniManagementSytem.DTOs.request;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -10,7 +9,6 @@ import lombok.NoArgsConstructor;
 @Data
 @Builder
 @NoArgsConstructor
-@AllArgsConstructor
 public class LoginRequest {
 
     @NotBlank(message = "Email is required")
@@ -22,4 +20,15 @@ public class LoginRequest {
 
     private String deviceInfo;
     private String ipAddress;
+
+    public LoginRequest(String email, String password, String deviceInfo, String ipAddress) {
+        this.email = email != null ? email.trim() : null;
+        this.password = password;
+        this.deviceInfo = deviceInfo;
+        this.ipAddress = ipAddress;
+    }
+
+    public void setEmail(String email) {
+        this.email = email != null ? email.trim() : null;
+    }
 }

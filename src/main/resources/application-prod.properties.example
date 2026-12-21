@@ -1,7 +1,7 @@
-# Server Port (Render assigns this dynamically)
+# Server Port
 server.port=${PORT:8080}
 
-# Database Configuration (Values will come from Render Environment Variables)
+# Database Configuration (Set via Environment Variables)
 spring.datasource.url=${SPRING_DATASOURCE_URL}
 spring.datasource.username=${SPRING_DATASOURCE_USERNAME}
 spring.datasource.password=${SPRING_DATASOURCE_PASSWORD}
@@ -12,13 +12,7 @@ spring.jpa.hibernate.ddl-auto=update
 spring.jpa.show-sql=false
 spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQLDialect
 spring.jpa.properties.hibernate.dialect.storage_engine=innodb
-
-# Isko false karo (isse speed badhegi)
 spring.jpa.open-in-view=false
-#aas
-
-
-# Hikari Connection Pool timeout kam karo (taaki fast fail ho, wait na kare)
 spring.datasource.hikari.connection-timeout=5000
 
 # JWT Configuration
@@ -26,24 +20,34 @@ jwt.secret=${JWT_SECRET}
 jwt.access-token-expiration=3600000
 jwt.refresh-token-expiration=604800000
 
-# Mail Configuration (Optional, if you want to test emails)
+# Mail Configuration
 spring.mail.host=smtp.gmail.com
 spring.mail.port=587
-spring.mail.username=${MAIL_USERNAME}
-spring.mail.password=${MAIL_PASSWORD}
+spring.mail.username=${MAIL_USERNAME:}
+spring.mail.password=${MAIL_PASSWORD:}
+spring.mail.from=${MAIL_FROM:noreply@alumnihub.com}
 spring.mail.properties.mail.smtp.auth=true
 spring.mail.properties.mail.smtp.starttls.enable=true
 
+# Actuator / Health
+management.health.mail.enabled=false
 
+# Frontend base URL for email links
+app.frontend-url=${FRONTEND_URL:https://alumnihub1.netlify.app}
 
 # Logging
 logging.level.root=INFO
 logging.level.com.example.AlumniManagementSytem=INFO
 
-
 # ==================== SUPER ADMIN SEED ====================
-app.super-admin.email=ganesh@alumnihub.com
-app.super-admin.password=Admin@123
+app.super-admin.email=${SUPER_ADMIN_EMAIL}
+app.super-admin.password=${SUPER_ADMIN_PASSWORD}
 app.super-admin.first-name=Super
 app.super-admin.last-name=Admin
-app.super-admin.phone=+919637310381
+app.super-admin.phone=${SUPER_ADMIN_PHONE}
+
+# ==================== AI CHATBOT (GEMINI) & SUPPORT ====================
+gemini.api-key=${GEMINI_API_KEY:}
+gemini.model=${GEMINI_MODEL:gemini-4-hydrogen}
+gemini.base-url=${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}
+app.support.admin-email=${SUPPORT_ADMIN_EMAIL:}

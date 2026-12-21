@@ -1,10 +1,14 @@
 package com.example.AlumniManagementSytem.Controller;
 
 
+import com.example.AlumniManagementSytem.DTOs.request.ChangePasswordRequest;
 import com.example.AlumniManagementSytem.DTOs.request.LoginRequest;
 import com.example.AlumniManagementSytem.DTOs.request.RefreshTokenRequest;
 import com.example.AlumniManagementSytem.DTOs.request.RegisterRequest;
+import com.example.AlumniManagementSytem.DTOs.request.ResetPasswordRequest;
 import com.example.AlumniManagementSytem.DTOs.response.AuthResponse;
+import com.example.AlumniManagementSytem.DTOs.response.ErrorResponse;
+import com.example.AlumniManagementSytem.Exception.BadRequestException;
 import com.example.AlumniManagementSytem.Service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -17,9 +21,10 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-//import org.springframework.security.core.Authentication;
-import org.springframework.web.ErrorResponse;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -76,21 +81,43 @@ public class AuthController {
         authService.logout(refreshToken);
         return ResponseEntity.noContent().build();
     }
-//
-//    @PutMapping("/change-password")
-//    @Operation(summary = "Change password", description = "Change user password")
-//    public ResponseEntity<Void> changePassword(
-//            @Valid @RequestBody ChangePasswordRequest request,
-//            Authentication authentication) {
-//        authService.changePassword(authentication.getName(), request);
-//        return ResponseEntity.ok().build();
-//    }
+    @PutMapping("/change-password")
+    @Operation(summary = "Change password", description = "Change authenticated user password")
+    public ResponseEntity<Map<String, String>> changePassword(
+            @Valid @RequestBody ChangePasswordRequest request,
+            Authentication authentication) {
+        if (authentication == null || authentication.getName() == null) {
+            throw new com.example.AlumniManagementSytem.Exception.UnauthorizedException("Authentication required");
+        }
+        authService.changePassword(authentication.getName(), request);
+        return ResponseEntity.ok(Map.of("message", "Password changed successfully. Please sign in again."));
+    }
 
     @PostMapping("/forgot-password")
-    @Operation(summary = "Forgot password", description = "Request password reset")
-    public ResponseEntity<Void> forgotPassword(@RequestParam String email) {
+    @Operation(summary = "Forgot password", description = "Request password reset link")
+    public ResponseEntity<Map<String, String>> forgotPassword(@RequestParam String email) {
         authService.forgotPassword(email);
-        return ResponseEntity.ok().build();
+        return ResponseEntity.ok(Map.of(
+                "message", "If an account exists with that email, a password reset link has been sent."
+        ));
+    }
+
+    @PostMapping("/reset-password")
+    @Operation(summary = "Reset password", description = "Reset password using a valid reset token")
+    public ResponseEntity<Map<String, String>> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request) {
+        if (!request.getNewPassword().equals(request.getConfirmPassword())) {
+            throw new BadRequestException("New password and confirmation don't match");
+        }
+        authService.resetPassword(request.getToken(), request.getNewPassword());
+        return ResponseEntity.ok(Map.of("message", "Password reset successfully. Please sign in."));
+    }
+
+    @GetMapping("/verify-email")
+    @Operation(summary = "Verify email", description = "Verify email address using a verification token")
+    public ResponseEntity<Map<String, String>> verifyEmail(@RequestParam String token) {
+        authService.verifyEmail(token);
+        return ResponseEntity.ok(Map.of("message", "Email verified successfully."));
     }
 
     private String getClientIp(HttpServletRequest request) {

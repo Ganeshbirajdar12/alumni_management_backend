@@ -21,9 +21,12 @@ public class PromotionRequest {
     @Column(nullable = false, length = 100)
     private String email;
 
-    // 6-digit OTP
-    @Column(nullable = false, length = 6)
+    // 6-digit OTP (stored hashed or raw — using BCrypt hash of OTP for security)
+    @Column(nullable = false, length = 100)
     private String otp;
+
+    @Column(name = "otp_attempts", nullable = false)
+    private Integer otpAttempts = 0;
 
     @Column(name = "otp_expires_at", nullable = false)
     private LocalDateTime otpExpiresAt;

@@ -18,18 +18,21 @@ import com.example.AlumniManagementSytem.Security.JwtTokenProvider;
 import com.example.AlumniManagementSytem.Service.AuthService;
 import com.example.AlumniManagementSytem.enums.TokenType;
 import com.example.AlumniManagementSytem.enums.UserRole;
+import com.example.AlumniManagementSytem.util.UrlValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -41,43 +44,50 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final AuthenticationManager authenticationManager;
+    private final EmailService emailService;
 
     @Override
     @Transactional
     public AuthResponse register(RegisterRequest request) {
-        log.info("Registering new user with email: {}", request.getEmail());
+        String normalizedEmail = request.getEmail().toLowerCase().trim();
+        String phone = UrlValidator.normalizeBlankToNull(request.getPhoneNumber());
+        String graduationYear = UrlValidator.normalizeBlankToNull(request.getGraduationYear());
+        String department = UrlValidator.normalizeBlankToNull(request.getDepartment());
+        String degree = UrlValidator.normalizeBlankToNull(request.getDegree());
+        String rollNumber = UrlValidator.normalizeBlankToNull(request.getRollNumber());
+
+        log.info("Registering new user with email: {}", normalizedEmail);
 
         // Check if email already exists
-        if (userRepository.existsByEmail(request.getEmail().toLowerCase())) {
-            throw new DuplicateResourceException("User", "email", request.getEmail());
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw new DuplicateResourceException("User", "email", normalizedEmail);
         }
 
         // Check if phone number already exists
-        if (request.getPhoneNumber() != null &&
-                userRepository.existsByPhoneNumber(request.getPhoneNumber())) {
-            throw new DuplicateResourceException("User", "phone number", request.getPhoneNumber());
+        if (phone != null && userRepository.existsByPhoneNumber(phone)) {
+            throw new DuplicateResourceException("User", "phone number", phone);
         }
 
         // Check if roll number already exists (if provided)
-        if (request.getRollNumber() != null &&
-                userRepository.existsByRollNumber(request.getRollNumber())) {
-            throw new DuplicateResourceException("User", "roll number", request.getRollNumber());
+        if (rollNumber != null && userRepository.existsByRollNumber(rollNumber)) {
+            throw new DuplicateResourceException("User", "roll number", rollNumber);
         }
 
         // Create new user
         User user = User.builder()
-                .email(request.getEmail().toLowerCase().trim())
+                .email(normalizedEmail)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .firstName(request.getFirstName().trim())
                 .lastName(request.getLastName().trim())
-                .phoneNumber(request.getPhoneNumber())
+                .phoneNumber(phone)
                 .role(UserRole.ROLE_STUDENT)
-                .graduationYear(request.getGraduationYear())
-                .department(request.getDepartment())
-                .degree(request.getDegree())
-                .rollNumber(request.getRollNumber())
+                .graduationYear(graduationYear)
+                .department(department)
+                .degree(degree)
+                .rollNumber(rollNumber)
                 .emailVerified(false)
                 .profileCompleted(false)
+                .emailNotifications(true)
                 .isActive(true)
                 .isDeleted(false)
                 .build();
@@ -86,12 +96,17 @@ public class AuthServiceImpl implements AuthService {
         user = userRepository.save(user);
         log.info("User registered successfully with ID: {}", user.getId());
 
+        // Send verification email (non-fatal if SMTP unavailable)
+        try {
+            String verifyToken = jwtTokenProvider.generateEmailVerificationToken(user.getEmail());
+            emailService.sendEmailVerification(user.getEmail(), user.getFullName(), verifyToken);
+        } catch (Exception e) {
+            log.warn("Could not send verification email to {}: {}", user.getEmail(), e.getMessage());
+        }
+
         // Authenticate user
         Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        request.getEmail().toLowerCase(),
-                        request.getPassword()
-                )
+                new UsernamePasswordAuthenticationToken(normalizedEmail, request.getPassword())
         );
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
@@ -105,23 +120,25 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = {BadCredentialsException.class, UnauthorizedException.class})
     public AuthResponse login(LoginRequest request) {
-        log.info("User login attempt with email: {}", request.getEmail());
+        String normalizedEmail = request.getEmail().toLowerCase().trim();
+        log.info("User login attempt with email: {}", normalizedEmail);
 
-        // Find user
-        User user = userRepository.findByEmail(request.getEmail().toLowerCase().trim())
-                .orElseThrow(() -> new ResourceNotFoundException("User", "email", request.getEmail()));
+        // Return same 401 message for unknown email to prevent user enumeration
+        User user = userRepository.findByEmail(normalizedEmail)
+                .filter(u -> Boolean.FALSE.equals(u.getIsDeleted()))
+                .orElseThrow(() -> new BadCredentialsException("Invalid email or password"));
 
         // Check if user is active
         if (Boolean.FALSE.equals(user.getIsActive())) {
-            log.warn("Login attempt on deactivated account: {}", request.getEmail());
+            log.warn("Login attempt on deactivated account: {}", normalizedEmail);
             throw new UnauthorizedException("Account is deactivated. Please contact support.");
         }
 
         // Check if account is locked
         if (!user.isAccountNonLocked()) {
-            log.warn("Login attempt on locked account: {}", request.getEmail());
+            log.warn("Login attempt on locked account: {}", normalizedEmail);
             throw new UnauthorizedException("Account is temporarily locked due to too many failed attempts. " +
                     "Please try again after 30 minutes or contact support.");
         }
@@ -129,10 +146,7 @@ public class AuthServiceImpl implements AuthService {
         try {
             // Authenticate
             Authentication authentication = authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(
-                            request.getEmail().toLowerCase().trim(),
-                            request.getPassword()
-                    )
+                    new UsernamePasswordAuthenticationToken(normalizedEmail, request.getPassword())
             );
 
             SecurityContextHolder.getContext().setAuthentication(authentication);
@@ -153,32 +167,38 @@ public class AuthServiceImpl implements AuthService {
             return buildAuthResponse(user, accessToken, refreshToken, false);
 
         } catch (BadCredentialsException e) {
-            // Record failed login attempt
+            // Persist failed login attempt and potential lockout (noRollbackFor prevents rollback!)
             user.recordLoginFailure();
             userRepository.save(user);
 
-            log.warn("Failed login attempt for user: {}", request.getEmail());
-            throw e; // This will be caught by GlobalExceptionHandler
+            log.warn("Failed login attempt ({}/5) for user: {}", user.getFailedLoginAttempts(), normalizedEmail);
+            throw e;
         }
     }
 
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = UnauthorizedException.class)
     public AuthResponse refreshToken(RefreshTokenRequest request) {
         String requestRefreshToken = request.getRefreshToken();
 
+        if (!jwtTokenProvider.validateToken(requestRefreshToken)
+                || !TokenType.REFRESH_TOKEN.name().equals(jwtTokenProvider.getTokenType(requestRefreshToken))) {
+            throw new UnauthorizedException("Invalid refresh token");
+        }
+
         return refreshTokenRepository.findByToken(requestRefreshToken)
                 .map(token -> {
-                    // Validate token
+                    User user = token.getUser();
+
+                    // Validate token flags
                     if (Boolean.TRUE.equals(token.getIsRevoked())) {
                         throw new UnauthorizedException("Refresh token has been revoked");
                     }
 
                     if (Boolean.TRUE.equals(token.getIsUsed())) {
-                        // Token reuse detected - possible token theft
-                        // Revoke all tokens for this user
-                        refreshTokenRepository.revokeAllUserTokens(token.getUser().getId());
-                        log.warn("Token reuse detected for user: {}", token.getUser().getEmail());
+                        // Token reuse detected - revoke all tokens (committed thanks to noRollbackFor!)
+                        refreshTokenRepository.revokeAllUserTokens(user.getId());
+                        log.warn("Token reuse detected for user: {}", user.getEmail());
                         throw new UnauthorizedException("Token reuse detected. All sessions have been invalidated.");
                     }
 
@@ -186,13 +206,25 @@ public class AuthServiceImpl implements AuthService {
                         throw new UnauthorizedException("Refresh token has expired. Please login again.");
                     }
 
+                    // Ensure account is still active, not deleted, and not locked
+                    if (Boolean.FALSE.equals(user.getIsActive()) || Boolean.TRUE.equals(user.getIsDeleted())) {
+                        refreshTokenRepository.revokeAllUserTokens(user.getId());
+                        throw new UnauthorizedException("Account is deactivated. Please contact support.");
+                    }
+
+                    if (!user.isAccountNonLocked()) {
+                        throw new UnauthorizedException("Account is temporarily locked. Please try again later.");
+                    }
+
                     // Mark current token as used (token rotation)
                     token.setIsUsed(true);
                     refreshTokenRepository.save(token);
 
-                    // Generate new tokens
-                    User user = token.getUser();
-                    String accessToken = jwtTokenProvider.generateAccessToken(user.getEmail());
+                    // Generate new tokens INCLUDING authorities claim
+                    var authorities = user.getAuthorities().stream()
+                            .map(GrantedAuthority::getAuthority)
+                            .collect(Collectors.toSet());
+                    String accessToken = jwtTokenProvider.generateAccessToken(user.getEmail(), authorities);
                     String newRefreshToken = generateRefreshToken(user);
 
                     log.info("Token refreshed successfully for user: {}", user.getEmail());
@@ -200,7 +232,7 @@ public class AuthServiceImpl implements AuthService {
                     return buildAuthResponse(user, accessToken, newRefreshToken, false);
                 })
                 .orElseThrow(() -> {
-                    log.warn("Refresh token not found: {}", requestRefreshToken);
+                    log.warn("Refresh token not found in store");
                     return new UnauthorizedException("Invalid refresh token");
                 });
     }
@@ -246,11 +278,17 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional
     public void verifyEmail(String token) {
-        // Extract email from token
+        if (!jwtTokenProvider.validateToken(token)
+                || !TokenType.EMAIL_VERIFICATION_TOKEN.name().equals(jwtTokenProvider.getTokenType(token))) {
+            throw new BadRequestException("Invalid or expired email verification token");
+        }
+
         String email = jwtTokenProvider.getEmailFromToken(token);
 
-        User user = userRepository.findByEmail(email)
+        User user = userRepository.findByEmail(email.toLowerCase())
+                .filter(u -> Boolean.FALSE.equals(u.getIsDeleted()))
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
 
         if (Boolean.TRUE.equals(user.getEmailVerified())) {
@@ -266,35 +304,39 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public void forgotPassword(String email) {
-        User user = userRepository.findByEmail(email.toLowerCase())
-                .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
+        if (email == null || email.isBlank()) {
+            throw new BadRequestException("Email is required");
+        }
+        String normalizedEmail = email.toLowerCase().trim();
 
-        // Generate password reset token
-        String resetToken = jwtTokenProvider.generatePasswordResetToken(user.getEmail());
-
-        // TODO: Send email with reset link
-        // emailService.sendPasswordResetEmail(user.getEmail(), resetToken);
-
-        log.info("Password reset token generated for user: {}", email);
+        // Silently succeed if user doesn't exist to prevent user enumeration
+        userRepository.findByEmail(normalizedEmail)
+                .filter(u -> Boolean.TRUE.equals(u.getIsActive()) && Boolean.FALSE.equals(u.getIsDeleted()))
+                .ifPresent(user -> {
+                    String resetToken = jwtTokenProvider.generatePasswordResetToken(user.getEmail());
+                    emailService.sendPasswordResetEmail(user.getEmail(), user.getFullName(), resetToken);
+                    log.info("Password reset email triggered for user: {}", normalizedEmail);
+                });
     }
 
     @Override
     @Transactional
     public void resetPassword(String token, String newPassword) {
-        // Validate token
-        if (!jwtTokenProvider.validateToken(token)) {
+        if (!jwtTokenProvider.validateToken(token)
+                || !TokenType.PASSWORD_RESET_TOKEN.name().equals(jwtTokenProvider.getTokenType(token))) {
             throw new BadRequestException("Invalid or expired password reset token");
         }
 
-        // Get email from token
         String email = jwtTokenProvider.getEmailFromToken(token);
 
-        // Find user
-        User user = userRepository.findByEmail(email)
+        User user = userRepository.findByEmail(email.toLowerCase())
+                .filter(u -> Boolean.FALSE.equals(u.getIsDeleted()))
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
 
-        // Update password
         user.setPassword(passwordEncoder.encode(newPassword));
+        user.setAccountLocked(false);
+        user.setAccountLockedUntil(null);
+        user.setFailedLoginAttempts(0);
         userRepository.save(user);
 
         // Revoke all tokens
@@ -366,6 +408,7 @@ public class AuthServiceImpl implements AuthService {
                 .profileCompleted(user.getProfileCompleted())
                 .lastLoginAt(user.getLastLoginAt())
                 .emailNotifications(user.getEmailNotifications())
+                .isActive(user.getIsActive())
                 .createdAt(user.getCreatedAt())
                 .updatedAt(user.getUpdatedAt())
                 .build();

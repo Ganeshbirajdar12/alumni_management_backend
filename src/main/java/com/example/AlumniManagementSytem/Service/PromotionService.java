@@ -11,6 +11,9 @@ public interface PromotionService {
     // Student requests OTP
     void requestOtp(String studentEmail);
 
+    // Student resends OTP for active PENDING_OTP request
+    void resendOtp(String studentEmail);
+
     // Student verifies OTP
     PromotionRequestResponse verifyOtp(String studentEmail, String otp);
 

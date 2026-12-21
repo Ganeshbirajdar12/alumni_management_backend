@@ -55,6 +55,24 @@ public interface EventRepository extends JpaRepository<Event, Long> {
     List<Event> findEventsFor1hReminder(@Param("from") LocalDateTime from,
                                         @Param("to") LocalDateTime to);
 
+    // Filtered browse query (fixes in-memory pagination mismatch)
+    @Query("SELECT e FROM Event e WHERE e.isDeleted = false AND e.isActive = true " +
+            "AND (:upcomingOnly = false OR e.eventDate >= :now) " +
+            "AND (:category IS NULL OR e.category = :category) " +
+            "AND (:onlineOnly IS NULL OR e.isOnline = :onlineOnly) " +
+            "AND (:search IS NULL OR LOWER(e.title) LIKE LOWER(CONCAT('%', :search, '%')) " +
+            "     OR LOWER(COALESCE(e.location, '')) LIKE LOWER(CONCAT('%', :search, '%'))) " +
+            "ORDER BY CASE WHEN :upcomingOnly = true THEN e.eventDate END ASC, " +
+            "         CASE WHEN :upcomingOnly = false THEN e.eventDate END DESC")
+    Page<Event> searchEvents(@Param("search") String search,
+                             @Param("category") EventCategory category,
+                             @Param("onlineOnly") Boolean onlineOnly,
+                             @Param("upcomingOnly") boolean upcomingOnly,
+                             @Param("now") LocalDateTime now,
+                             Pageable pageable);
+
+    long countByIsDeletedFalse();
+
     // Featured events
     @Query("SELECT e FROM Event e WHERE e.isDeleted = false AND e.isActive = true " +
             "AND e.isFeatured = true AND e.eventDate >= :now ORDER BY e.eventDate ASC")

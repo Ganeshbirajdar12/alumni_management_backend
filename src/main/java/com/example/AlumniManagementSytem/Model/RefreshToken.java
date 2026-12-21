@@ -27,9 +27,11 @@ public class RefreshToken {
     @Column(nullable = false, length = 50)
     private String tokenType;
 
+    @Builder.Default
     @Column(name = "is_revoked")
     private Boolean isRevoked = false;
 
+    @Builder.Default
     @Column(name = "is_used")
     private Boolean isUsed = false;
 

@@ -1,5 +1,6 @@
 package com.example.AlumniManagementSytem.Controller;
 
+import com.example.AlumniManagementSytem.DTOs.request.CreateAdminRequest;
 import com.example.AlumniManagementSytem.DTOs.response.UserResponse;
 import com.example.AlumniManagementSytem.Exception.ResourceNotFoundException;
 import com.example.AlumniManagementSytem.Model.AuditLog;
@@ -7,6 +8,7 @@ import com.example.AlumniManagementSytem.Model.User;
 import com.example.AlumniManagementSytem.Repository.UserRepository;
 import com.example.AlumniManagementSytem.Service.AdminManagementService;
 import com.example.AlumniManagementSytem.Service.AuditService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -44,16 +46,16 @@ public class AdminManagementController {
      */
     @PostMapping("/admins")
     public ResponseEntity<UserResponse> createAdmin(
-            @RequestBody Map<String, String> body,
+            @Valid @RequestBody CreateAdminRequest body,
             Authentication auth) {
 
         Long actorId = getCurrentUserId(auth);
 
         UserResponse created = adminManagementService.createAdmin(
-                body.get("firstName"),
-                body.get("lastName"),
-                body.get("email"),
-                body.get("password"),
+                body.getFirstName(),
+                body.getLastName(),
+                body.getEmail(),
+                body.getPassword(),
                 actorId
         );
 
@@ -115,11 +117,10 @@ public class AdminManagementController {
             Authentication auth) {
 
         Long actorId = getCurrentUserId(auth);
-        String newPassword = adminManagementService.resetPassword(id, actorId);
+        adminManagementService.resetPassword(id, actorId);
 
         return ResponseEntity.ok(Map.of(
-                "message", "Password reset successfully",
-                "newPassword", newPassword
+                "message", "Password reset successfully. A temporary password has been emailed to the admin."
         ));
     }
 
