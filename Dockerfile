@@ -28,5 +28,5 @@ COPY --from=build /app/build/libs/*.jar app.jar
 # Render will automatically assign the PORT environment variable
 EXPOSE 8080
 
-# Command to run the application
-ENTRYPOINT ["java", "-jar", "app.jar"]
+# Command to run the application (bind Render's dynamic PORT env var)
+ENTRYPOINT ["sh", "-c", "exec java -jar app.jar --server.port=${PORT:-8080}"]

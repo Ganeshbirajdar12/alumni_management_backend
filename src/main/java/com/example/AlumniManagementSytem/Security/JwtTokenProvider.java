@@ -30,11 +30,11 @@ public class JwtTokenProvider {
 
     // Getters
     @Getter
-    @Value("${jwt.access-token-expiration}")
+    @Value("${jwt.access-token-expiration:3600000}")
     private long accessTokenExpiration;
 
     @Getter
-    @Value("${jwt.refresh-token-expiration}")
+    @Value("${jwt.refresh-token-expiration:604800000}")
     private long refreshTokenExpiration;
 
     private SecretKey key;

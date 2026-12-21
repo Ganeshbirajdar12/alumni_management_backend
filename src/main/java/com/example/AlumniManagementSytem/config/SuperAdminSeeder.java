@@ -18,10 +18,10 @@ public class SuperAdminSeeder implements CommandLineRunner {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
-    @Value("${app.super-admin.email}")
+    @Value("${app.super-admin.email:}")
     private String superAdminEmail;
 
-    @Value("${app.super-admin.password}")
+    @Value("${app.super-admin.password:}")
     private String superAdminPassword;
 
     @Value("${app.super-admin.first-name:Super}")
@@ -42,6 +42,12 @@ public class SuperAdminSeeder implements CommandLineRunner {
 
         if (saExists) {
             log.info("✅ Super admin already exists. Skipping seed.");
+            return;
+        }
+
+        if (superAdminEmail == null || superAdminEmail.isBlank()
+                || superAdminPassword == null || superAdminPassword.isBlank()) {
+            log.warn("⚠️ app.super-admin.email / password not configured. Skipping super admin seed.");
             return;
         }
 
