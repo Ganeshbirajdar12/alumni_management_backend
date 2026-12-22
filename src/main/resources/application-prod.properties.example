@@ -7,11 +7,17 @@ spring.datasource.username=${SPRING_DATASOURCE_USERNAME}
 spring.datasource.password=${SPRING_DATASOURCE_PASSWORD}
 spring.datasource.driver-class-name=org.postgresql.Driver
 
-# JPA / Hibernate Settings (auto-detects PostgreSQL dialect)
-spring.jpa.hibernate.ddl-auto=update
+# JPA / Hibernate Settings (auto-detects PostgreSQL dialect; use 'update' only for schema migrations)
+spring.jpa.hibernate.ddl-auto=none
 spring.jpa.show-sql=false
 spring.jpa.open-in-view=false
 spring.datasource.hikari.connection-timeout=10000
+
+# Cold-start optimizations for constrained containers (e.g., Render free tier)
+spring.main.lazy-initialization=true
+spring.data.jpa.repositories.bootstrap-mode=deferred
+springdoc.api-docs.enabled=false
+springdoc.swagger-ui.enabled=false
 
 # JWT Configuration
 jwt.secret=${JWT_SECRET}
@@ -29,6 +35,7 @@ spring.mail.properties.mail.smtp.starttls.enable=true
 
 # Actuator / Health
 management.health.mail.enabled=false
+management.health.db.enabled=false
 
 # Frontend base URL for email links
 app.frontend-url=${FRONTEND_URL:https://alumnihub1.netlify.app}
