@@ -16,6 +16,7 @@ import com.example.AlumniManagementSytem.Repository.RefreshTokenRepository;
 import com.example.AlumniManagementSytem.Repository.UserRepository;
 import com.example.AlumniManagementSytem.Security.JwtTokenProvider;
 import com.example.AlumniManagementSytem.Service.AuthService;
+import com.example.AlumniManagementSytem.Service.CaptchaService;
 import com.example.AlumniManagementSytem.enums.TokenType;
 import com.example.AlumniManagementSytem.enums.UserRole;
 import com.example.AlumniManagementSytem.util.UrlValidator;
@@ -45,6 +46,7 @@ public class AuthServiceImpl implements AuthService {
     private final JwtTokenProvider jwtTokenProvider;
     private final AuthenticationManager authenticationManager;
     private final EmailService emailService;
+    private final CaptchaService captchaService;
 
     @Override
     @Transactional
@@ -122,6 +124,11 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional(noRollbackFor = {BadCredentialsException.class, UnauthorizedException.class})
     public AuthResponse login(LoginRequest request) {
+        // Verify single-use CAPTCHA before credential checks
+        if (!captchaService.validateAndConsume(request.getCaptchaId(), request.getCaptchaAnswer())) {
+            throw new BadRequestException("Invalid or expired CAPTCHA. Please try again.");
+        }
+
         String normalizedEmail = request.getEmail().toLowerCase().trim();
         log.info("User login attempt with email: {}", normalizedEmail);
 

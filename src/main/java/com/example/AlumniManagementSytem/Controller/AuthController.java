@@ -10,6 +10,7 @@ import com.example.AlumniManagementSytem.DTOs.response.AuthResponse;
 import com.example.AlumniManagementSytem.DTOs.response.ErrorResponse;
 import com.example.AlumniManagementSytem.Exception.BadRequestException;
 import com.example.AlumniManagementSytem.Service.AuthService;
+import com.example.AlumniManagementSytem.Service.CaptchaService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -33,6 +34,13 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthService authService;
+    private final CaptchaService captchaService;
+
+    @GetMapping("/captcha")
+    @Operation(summary = "Generate login CAPTCHA", description = "Returns a single-use distorted SVG CAPTCHA challenge")
+    public ResponseEntity<CaptchaService.CaptchaChallenge> getCaptcha() {
+        return ResponseEntity.ok(captchaService.generateChallenge());
+    }
 
     @PostMapping("/register")
     @Operation(summary = "Register a new user", description = "Create a new user account")

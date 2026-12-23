@@ -21,11 +21,26 @@ public class LoginRequest {
     private String deviceInfo;
     private String ipAddress;
 
-    public LoginRequest(String email, String password, String deviceInfo, String ipAddress) {
+    @NotBlank(message = "CAPTCHA verification is required")
+    private String captchaId;
+
+    @NotBlank(message = "Please enter the CAPTCHA code")
+    private String captchaAnswer;
+
+    public LoginRequest(
+            String email,
+            String password,
+            String deviceInfo,
+            String ipAddress,
+            String captchaId,
+            String captchaAnswer
+    ) {
         this.email = email != null ? email.trim() : null;
         this.password = password;
         this.deviceInfo = deviceInfo;
         this.ipAddress = ipAddress;
+        this.captchaId = captchaId != null ? captchaId.trim() : null;
+        this.captchaAnswer = captchaAnswer != null ? captchaAnswer.trim() : null;
     }
 
     public void setEmail(String email) {

@@ -45,11 +45,11 @@ logging.level.root=INFO
 logging.level.com.example.AlumniManagementSytem=INFO
 
 # ==================== SUPER ADMIN SEED ====================
-app.super-admin.email=${SUPER_ADMIN_EMAIL}
-app.super-admin.password=${SUPER_ADMIN_PASSWORD}
-app.super-admin.first-name=Super
-app.super-admin.last-name=Admin
-app.super-admin.phone=${SUPER_ADMIN_PHONE}
+app.super-admin.email=${APP_SUPER_ADMIN_EMAIL}
+app.super-admin.password=${APP_SUPER_ADMIN_PASSWORD}
+app.super-admin.first-name=${APP_SUPER_ADMIN_FIRST_NAME:Super}
+app.super-admin.last-name=${APP_SUPER_ADMIN_LAST_NAME:Admin}
+app.super-admin.phone=${APP_SUPER_ADMIN_PHONE:+910000000000}
 
 # ==================== AI CHATBOT (GEMINI) & SUPPORT ====================
 gemini.api-key=${GEMINI_API_KEY:}
